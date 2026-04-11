@@ -1,0 +1,336 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>AI Chat - Multi-Model FIXED</title>
+    <style>
+        * { margin: 0; padding: 0; box-sizing: border-box; }
+        body { font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', sans-serif; background: #f5f5f5; height: 100vh; display: flex; }
+
+        .sidebar { width: 320px; background: #fff; border-right: 1px solid #e0e0e0; display: flex; flex-direction: column; }
+        .sidebar-header { padding: 16px; border-bottom: 1px solid #e0e0e0; }
+        .sidebar-header h2 { font-size: 18px; margin-bottom: 12px; }
+        .btn { padding: 8px 16px; border: none; border-radius: 6px; cursor: pointer; font-size: 14px; }
+        .btn-primary { background: #4f46e5; color: #fff; }
+        .btn-primary:hover { background: #4338ca; }
+        .btn-sm { padding: 4px 10px; font-size: 12px; }
+        .btn-danger { background: #ef4444; color: #fff; }
+        .btn-danger:hover { background: #dc2626; }
+
+        .model-list { flex: 1; overflow-y: auto; padding: 8px; }
+        .model-item { padding: 12px; border-radius: 8px; cursor: pointer; margin-bottom: 4px; transition: background 0.15s; display: flex; justify-content: space-between; align-items: center; }
+        .model-item:hover { background: #f3f4f6; }
+        .model-item.active { background: #eef2ff; border: 1px solid #c7d2fe; }
+        .model-item .name { font-weight: 500; font-size: 14px; }
+        .model-item .provider { font-size: 12px; color: #6b7280; }
+        .model-item .badge { font-size: 10px; padding: 2px 6px; border-radius: 4px; background: #e0e7ff; color: #4f46e5; }
+
+        .main { flex: 1; display: flex; flex-direction: column; }
+        .chat-header { padding: 16px 24px; background: #fff; border-bottom: 1px solid #e0e0e0; }
+        .chat-header h3 { font-size: 16px; }
+
+        .chat-messages { flex: 1; overflow-y: auto; padding: 24px; }
+        .message { margin-bottom: 16px; max-width: 700px; }
+        .message.user { margin-left: auto; }
+        .message .bubble { padding: 12px 16px; border-radius: 12px; font-size: 14px; line-height: 1.6; white-space: pre-wrap; word-break: break-word; }
+        .message.user .bubble { background: #4f46e5; color: #fff; border-bottom-right-radius: 4px; }
+        .message.assistant .bubble { background: #fff; border: 1px solid #e5e7eb; border-bottom-left-radius: 4px; }
+        .message .label { font-size: 12px; color: #6b7280; margin-bottom: 4px; }
+        .message.user .label { text-align: right; }
+
+        .chat-input { padding: 16px 24px; background: #fff; border-top: 1px solid #e0e0e0; display: flex; gap: 12px; }
+        .chat-input textarea { flex: 1; padding: 12px; border: 1px solid #d1d5db; border-radius: 8px; resize: none; font-size: 14px; font-family: inherit; min-height: 48px; max-height: 120px; }
+        .chat-input textarea:focus { outline: none; border-color: #4f46e5; }
+        .chat-input button { align-self: flex-end; }
+
+        .modal-overlay { position: fixed; inset: 0; background: rgba(0,0,0,0.4); display: none; align-items: center; justify-content: center; z-index: 100; }
+        .modal-overlay.show { display: flex; }
+        .modal { background: #fff; border-radius: 12px; width: 480px; max-width: 90vw; padding: 24px; }
+        .modal h3 { margin-bottom: 16px; }
+        .form-group { margin-bottom: 14px; }
+        .form-group label { display: block; font-size: 13px; font-weight: 500; margin-bottom: 4px; color: #374151; }
+        .form-group input { width: 100%; padding: 8px 12px; border: 1px solid #d1d5db; border-radius: 6px; font-size: 14px; }
+        .form-group input:focus { outline: none; border-color: #4f46e5; }
+        .form-group .hint { font-size: 12px; color: #6b7280; margin-top: 2px; }
+        .modal-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 20px; }
+        .btn-ghost { background: transparent; border: 1px solid #d1d5db; }
+        .btn-ghost:hover { background: #f9fafb; }
+
+        .empty-state { text-align: center; padding: 60px 20px; color: #6b7280; }
+        .loading { color: #6b7280; font-style: italic; }
+        .error { color: #ef4444; font-size: 13px; padding: 8px; background: #fef2f2; border-radius: 6px; margin-top: 8px; }
+    </style>
+</head>
+<body>
+    <div class="sidebar">
+        <div class="sidebar-header">
+            <h2>AI Models</h2>
+            <button class="btn btn-primary" onclick="showModal()">+ Add Custom Model</button>
+        </div>
+        <div class="model-list" id="modelList">
+            <div class="empty-state">Loading models...</div>
+        </div>
+    </div>
+
+    <div class="main">
+        <div class="chat-header">
+            <h3 id="currentModel">Select a model to start</h3>
+        </div>
+        <div class="chat-messages" id="chatMessages">
+            <div class="empty-state">Choose a model from the sidebar, then start chatting.</div>
+        </div>
+        <div class="chat-input">
+            <textarea id="messageInput" placeholder="Type your message..." rows="1" disabled></textarea>
+            <button class="btn btn-primary" id="sendBtn" onclick="sendMessage()" disabled>Send</button>
+        </div>
+    </div>
+
+    <div class="modal-overlay" id="modalOverlay">
+        <div class="modal">
+            <h3>Add Custom Model</h3>
+            <div class="form-group">
+                <label>ID *</label>
+                <input type="text" id="formId" placeholder="my-custom-model">
+                <div class="hint">Unique identifier, no spaces</div>
+            </div>
+            <div class="form-group">
+                <label>Name *</label>
+                <input type="text" id="formName" placeholder="My Model">
+            </div>
+            <div class="form-group">
+                <label>Provider</label>
+                <input type="text" id="formProvider" placeholder="Custom">
+            </div>
+            <div class="form-group">
+                <label>Base URL *</label>
+                <input type="text" id="formBaseUrl" placeholder="https://api.example.com/v1">
+                <div class="hint">OpenAI-compatible API endpoint</div>
+            </div>
+            <div class="form-group">
+                <label>Model Name *</label>
+                <input type="text" id="formModel" placeholder="model-name">
+            </div>
+            <div class="form-group">
+                <label>API Key *</label>
+                <input type="password" id="formApiKey" placeholder="sk-...">
+            </div>
+            <div id="formError" class="error" style="display:none"></div>
+            <div class="modal-actions">
+                <button class="btn btn-ghost" onclick="hideModal()">Cancel</button>
+                <button class="btn btn-primary" onclick="submitModel()">Register</button>
+            </div>
+        </div>
+    </div>
+
+    <script>
+        let selectedModelId = null;
+        let isStreaming = false;
+
+        async function loadModels() {
+            try {
+                const res = await fetch('/api/models');
+                const models = await res.json();
+                renderModelList(models);
+            } catch (e) {
+                document.getElementById('modelList').innerHTML = '<div class="error">Failed to load models</div>';
+            }
+        }
+
+        function renderModelList(models) {
+            const list = document.getElementById('modelList');
+            if (models.length === 0) {
+                list.innerHTML = '<div class="empty-state">No models available.<br>Add a custom model to get started.</div>';
+                return;
+            }
+            list.innerHTML = models.map(m => `
+                <div class="model-item ${m.id === selectedModelId ? 'active' : ''}" onclick="selectModel('${m.id}')">
+                    <div>
+                        <div class="name">${m.name}</div>
+                        <div class="provider">${m.provider} · ${m.model}</div>
+                    </div>
+                    ${m.custom ? '<span class="badge">Custom</span>' : ''}
+                </div>
+            `).join('');
+        }
+
+        function selectModel(id) {
+            selectedModelId = id;
+            document.getElementById('currentModel').textContent = id;
+            document.getElementById('messageInput').disabled = false;
+            document.getElementById('sendBtn').disabled = false;
+            document.getElementById('chatMessages').innerHTML = '';
+            loadModels();
+        }
+
+        async function sendMessage() {
+            const input = document.getElementById('messageInput');
+            const message = input.value.trim();
+            if (!message || !selectedModelId || isStreaming) return;
+
+            appendMessage('user', message);
+            input.value = '';
+            input.style.height = 'auto';
+
+            const assistantBubble = appendMessage('assistant', '', true);
+
+            isStreaming = true;
+            document.getElementById('sendBtn').disabled = true;
+
+            try {
+                const response = await fetch('/api/chat/stream', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify({ modelId: selectedModelId, message })
+                });
+
+                if (!response.ok) {
+                    const errText = await response.text();
+                    assistantBubble.textContent = 'Error: ' + errText;
+                    assistantBubble.classList.remove('loading');
+                    isStreaming = false;
+                    document.getElementById('sendBtn').disabled = false;
+                    return;
+                }
+
+                const reader = response.body.getReader();
+                const decoder = new TextDecoder();
+                let buffer = '';
+                let fullContent = '';
+                let currentEvent = '';
+
+                while (true) {
+                    const { done, value } = await reader.read();
+                    if (done) break;
+
+                    buffer += decoder.decode(value, { stream: true });
+                    const lines = buffer.split('\n');
+                    buffer = lines.pop() || '';
+
+                    for (const line of lines) {
+                        const trimmed = line.trim();
+                        if (!trimmed) continue;
+                        
+                        if (trimmed.startsWith('event:')) {
+                            currentEvent = trimmed.slice(6).trim();
+                        } else if (trimmed.startsWith('data:') && trimmed.length > 5) {
+                            try {
+                                const data = JSON.parse(trimmed.substring(5).trim());
+                                
+                                if (data.content && currentEvent === 'chunk') {
+                                    fullContent += data.content;
+                                    assistantBubble.textContent = fullContent;
+                                    assistantBubble.classList.remove('loading');
+                                    scrollChat();
+                                }
+                            } catch (e) { }
+                        }
+                    }
+                }
+                
+                if (!fullContent) {
+                    assistantBubble.textContent = buffer || 'Error: No response';
+                }
+                assistantBubble.classList.remove('loading');
+            } catch (e) {
+                assistantBubble.textContent = 'Error: ' + e.message;
+                assistantBubble.classList.remove('loading');
+            }
+            
+            isStreaming = false;
+            document.getElementById('sendBtn').disabled = false;
+        }
+
+        function appendMessage(role, text, isLoading = false) {
+            const container = document.getElementById('chatMessages');
+            const div = document.createElement('div');
+            div.className = 'message ' + role;
+
+            const label = document.createElement('div');
+            label.className = 'label';
+            label.textContent = role === 'user' ? 'You' : (selectedModelId || 'AI');
+            div.appendChild(label);
+
+            const bubble = document.createElement('div');
+            bubble.className = 'bubble';
+            bubble.textContent = text;
+            if (isLoading) bubble.classList.add('loading');
+            div.appendChild(bubble);
+
+            container.appendChild(div);
+            scrollChat();
+            return bubble;
+        }
+
+        function scrollChat() {
+            document.getElementById('chatMessages').scrollTop = document.getElementById('chatMessages').scrollHeight;
+        }
+
+        function showModal() {
+            document.getElementById('modalOverlay').classList.add('show');
+            document.getElementById('formError').style.display = 'none';
+        }
+
+        function hideModal() {
+            document.getElementById('modalOverlay').classList.remove('show');
+            ['formId','formName','formProvider','formBaseUrl','formModel','formApiKey'].forEach(id => {
+                document.getElementById(id).value = '';
+            });
+        }
+
+        async function submitModel() {
+            const errorEl = document.getElementById('formError');
+            const data = {
+                id: document.getElementById('formId').value.trim(),
+                name: document.getElementById('formName').value.trim(),
+                provider: document.getElementById('formProvider').value.trim(),
+                baseUrl: document.getElementById('formBaseUrl').value.trim(),
+                model: document.getElementById('formModel').value.trim(),
+                apiKey: document.getElementById('formApiKey').value.trim()
+            };
+
+            if (!data.id || !data.name || !data.baseUrl || !data.model || !data.apiKey) {
+                errorEl.textContent = 'Please fill in all required fields';
+                errorEl.style.display = 'block';
+                return;
+            }
+
+            try {
+                const res = await fetch('/api/models', {
+                    method: 'POST',
+                    headers: { 'Content-Type': 'application/json' },
+                    body: JSON.stringify(data)
+                });
+
+                const result = await res.json();
+
+                if (!res.ok) {
+                    errorEl.textContent = result.error || 'Registration failed';
+                    errorEl.style.display = 'block';
+                    return;
+                }
+
+                hideModal();
+                loadModels();
+            } catch (e) {
+                errorEl.textContent = 'Network error: ' + e.message;
+                errorEl.style.display = 'block';
+            }
+        }
+
+        document.getElementById('messageInput').addEventListener('input', function() {
+            this.style.height = 'auto';
+            this.style.height = Math.min(this.scrollHeight, 120) + 'px';
+        });
+
+        document.getElementById('messageInput').addEventListener('keydown', function(e) {
+            if (e.key === 'Enter' && !e.shiftKey) {
+                e.preventDefault();
+                sendMessage();
+            }
+        });
+
+        loadModels();
+    </script>
+</body>
+</html>
