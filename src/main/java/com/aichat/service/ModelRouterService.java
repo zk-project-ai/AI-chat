@@ -7,6 +7,7 @@ import org.springframework.ai.chat.model.ChatModel;
 import org.springframework.ai.openai.OpenAiChatModel;
 import org.springframework.ai.openai.OpenAiChatOptions;
 import org.springframework.ai.openai.api.OpenAiApi;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.*;
@@ -23,6 +24,12 @@ import java.util.concurrent.ConcurrentHashMap;
  */
 @Service
 public class ModelRouterService {
+
+    @Autowired
+    private OpenAiChatModel baseChatModel;
+
+    @Autowired
+    private OpenAiApi baseOpenAiApi;
 
     private static final Logger log = LoggerFactory.getLogger(ModelRouterService.class);
 
@@ -45,19 +52,30 @@ public class ModelRouterService {
         }
 
         // 为每个模型创建独立的 OpenAiApi 实例
-        OpenAiApi api = OpenAiApi.builder()
+        OpenAiApi api = baseOpenAiApi.mutate()
                 .baseUrl(config.getBaseUrl())
                 .apiKey(apiKey)
                 .build();
+
+//        OpenAiApi api = OpenAiApi.builder()
+//                .baseUrl(config.getBaseUrl())
+//                .apiKey(apiKey)
+//                .build();
 
         // 创建 ChatModel 实例
         OpenAiChatOptions options = OpenAiChatOptions.builder()
                 .model(config.getModel())
                 .build();
-        ChatModel chatModel = OpenAiChatModel.builder()
+
+        ChatModel chatModel = baseChatModel.mutate()
                 .openAiApi(api)
                 .defaultOptions(options)
                 .build();
+
+//        ChatModel chatModel = OpenAiChatModel.builder()
+//                .openAiApi(api)
+//                .defaultOptions(options)
+//                .build();
 
         modelRegistry.put(config.getId(), chatModel);
         configRegistry.put(config.getId(), config);

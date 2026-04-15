@@ -1,6 +1,7 @@
 package com.aichat.controller;
 
 import com.aichat.service.ModelRouterService;
+import org.springframework.ai.chat.client.ChatClient;
 import org.springframework.ai.chat.messages.Message;
 import org.springframework.ai.chat.messages.UserMessage;
 import org.springframework.ai.chat.model.ChatModel;

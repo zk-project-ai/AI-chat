@@ -113,11 +113,19 @@
             @keydown.enter.exact="sendMessage"
           ></textarea>
           <button 
+            v-if="!isStreaming"
             class="btn btn-primary" 
             @click="sendMessage"
-            :disabled="!inputMessage.trim() || isStreaming"
+            :disabled="!inputMessage.trim()"
           >
             Send
+          </button>
+          <button 
+            v-else
+            class="btn btn-danger" 
+            @click="stopStream"
+          >
+            Stop
           </button>
         </div>
       </div>
@@ -189,6 +197,7 @@ const messages = ref([])
 const isStreaming = ref(false)
 const showModal = ref(false)
 const messagesRef = ref(null)
+let currentController = null  // For aborting stream
 
 const form = reactive({
   id: '',
@@ -237,6 +246,9 @@ async function sendMessage() {
   await nextTick()
   scrollToBottom()
 
+  // Create AbortController for cancellation
+  currentController = new AbortController()
+
   try {
     // Use streaming endpoint with SSE
     const response = await fetch('/api/chat/stream', {
@@ -247,7 +259,8 @@ async function sendMessage() {
       body: JSON.stringify({
         modelId: selectedModelId.value,
         message: userMsg
-      })
+      }),
+      signal: currentController.signal
     })
 
     if (!response.ok) {
@@ -319,11 +332,25 @@ async function sendMessage() {
       assistantMsg.value.content = 'No response'
     }
   } catch (e) {
-    assistantMsg.value.content = 'Error: ' + (e.message || 'Failed to connect')
+    // Ignore abort errors (user cancelled)
+    if (e.name === 'AbortError') {
+      assistantMsg.value.content += ' [Stopped]'
+    } else {
+      assistantMsg.value.content = 'Error: ' + (e.message || 'Failed to connect')
+    }
   }
 
   assistantMsg.value.typing = false
   isStreaming.value = false
+  currentController = null
+}
+
+// Stop streaming
+function stopStream() {
+  if (currentController) {
+    currentController.abort()
+    currentController = null
+  }
 }
 
 // Scroll to bottom
@@ -493,6 +520,16 @@ onMounted(() => {
 .btn-primary:disabled {
   opacity: 0.5;
   cursor: not-allowed;
+}
+
+.btn-danger {
+  background: #ef4444;
+  color: #fff;
+  box-shadow: var(--shadow-sm);
+}
+
+.btn-danger:hover {
+  background: #dc2626;
 }
 
 .btn-ghost {
